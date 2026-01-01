@@ -1,13 +1,20 @@
 import Foundation
 import Supabase
 
+enum AuthState {
+    case loading
+    case authenticated
+    case unauthenticated
+}
+
 class SupabaseManager: ObservableObject {
     static let shared = SupabaseManager()
     
-    private var client: SupabaseClient?
+    private(set) var client: SupabaseClient?
     
+    @Published var authState: AuthState = .loading
     @Published var isAuthenticated = false
-    @Published var currentUser: Any?
+    @Published var currentUser: User?
     @Published var isLoading = false
     @Published var errorMessage: String?
     
@@ -16,18 +23,17 @@ class SupabaseManager: ObservableObject {
     }
     
     private func setupClient() {
-        print("🔍 Debug: Setting up Supabase client...")
-        print("🔍 Debug: URL: \(SupabaseConfig.supabaseURL)")
-        print("🔍 Debug: Key length: \(SupabaseConfig.supabaseAnonKey.count)")
+        print("🔍 [Auth] Setting up Supabase client...")
+        print("   URL: \(SupabaseConfig.supabaseURL)")
+        print("   Key length: \(SupabaseConfig.supabaseAnonKey.count)")
         
         guard SupabaseConfig.isValid else {
-            print("❌ Supabase configuration is invalid!")
-            print("🔍 Debug: isValid returned false")
+            print("❌ [Auth] Supabase configuration is invalid!")
             return
         }
         
         guard let url = URL(string: SupabaseConfig.supabaseURL) else {
-            print("❌ Invalid Supabase URL!")
+            print("❌ [Auth] Invalid Supabase URL!")
             return
         }
         
@@ -36,7 +42,82 @@ class SupabaseManager: ObservableObject {
             supabaseKey: SupabaseConfig.supabaseAnonKey
         )
         
-        print("✅ Supabase client initialized successfully!")
+        print("✅ [Auth] Supabase client initialized successfully!")
+        print("   Note: Sessions are automatically persisted to Keychain by Supabase SDK")
+    }
+    
+    private func setupAuthStateListener(client: SupabaseClient) {
+        // Listen for auth state changes in the background
+        Task {
+            for await (event, session) in client.auth.authStateChanges {
+                await MainActor.run {
+                    switch event {
+                    case .initialSession, .signedIn:
+                        if let session = session {
+                            self.currentUser = session.user
+                            self.isAuthenticated = true
+                            self.authState = .authenticated
+                            print("✅ [Auth] Auth state changed: signed in")
+                        }
+                    case .signedOut:
+                        self.currentUser = nil
+                        self.isAuthenticated = false
+                        self.authState = .unauthenticated
+                        print("ℹ️ [Auth] Auth state changed: signed out")
+                    case .tokenRefreshed:
+                        print("🔄 [Auth] Token refreshed")
+                    case .userUpdated:
+                        if let session = session {
+                            self.currentUser = session.user
+                            print("🔄 [Auth] User updated")
+                        }
+                    @unknown default:
+                        break
+                    }
+                }
+            }
+        }
+    }
+    
+    // MARK: - Session Management
+    
+    @MainActor
+    func restoreSession() async {
+        print("🔄 [Auth] Starting session restoration...")
+        authState = .loading
+        
+        guard let client = client else {
+            print("❌ [Auth] Client not initialized, cannot restore session")
+            authState = .unauthenticated
+            isAuthenticated = false
+            currentUser = nil
+            return
+        }
+        
+        do {
+            // Supabase SDK automatically persists sessions to Keychain
+            // This call retrieves the persisted session if it exists
+            let session = try await client.auth.session
+            
+            print("✅ [Auth] Session restored successfully")
+            print("   User ID: \(session.user.id)")
+            print("   Email: \(session.user.email ?? "N/A")")
+            let expiresAtDate = Date(timeIntervalSince1970: session.expiresAt)
+            print("   Session expires at: \(expiresAtDate)")
+            
+            authState = .authenticated
+            isAuthenticated = true
+            currentUser = session.user
+            
+            // Set up auth state change listener
+            setupAuthStateListener(client: client)
+        } catch {
+            print("ℹ️ [Auth] No existing session to restore")
+            print("   Error: \(error.localizedDescription)")
+            authState = .unauthenticated
+            isAuthenticated = false
+            currentUser = nil
+        }
     }
     
     // MARK: - Authentication Methods
@@ -56,7 +137,9 @@ class SupabaseManager: ObservableObject {
             await MainActor.run {
                 self.currentUser = response.user
                 self.isAuthenticated = true
-                print("✅ User signed up successfully!")
+                self.authState = .authenticated
+                print("✅ [Auth] User signed up successfully!")
+                print("   User ID: \(response.user.id)")
                 self.isLoading = false
             }
         } catch {
@@ -82,7 +165,9 @@ class SupabaseManager: ObservableObject {
             await MainActor.run {
                 self.currentUser = response.user
                 self.isAuthenticated = true
-                print("✅ User signed in successfully!")
+                self.authState = .authenticated
+                print("✅ [Auth] User signed in successfully!")
+                print("   User ID: \(response.user.id)")
                 self.isLoading = false
             }
         } catch {
@@ -94,6 +179,11 @@ class SupabaseManager: ObservableObject {
     }
     
     func signOut() async {
+        #if DEBUG
+        print("⚠️ [Auth] signOut() called - disabled in Debug builds to preserve session")
+        return
+        #endif
+        
         guard let client = client else { return }
         
         do {
@@ -102,7 +192,8 @@ class SupabaseManager: ObservableObject {
             await MainActor.run {
                 self.currentUser = nil
                 self.isAuthenticated = false
-                print("✅ User signed out successfully")
+                self.authState = .unauthenticated
+                print("✅ [Auth] User signed out successfully")
             }
         } catch {
             await MainActor.run {

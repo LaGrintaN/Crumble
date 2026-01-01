@@ -18,7 +18,7 @@ struct LoginView: View {
     // Toast state
     @State private var showToast = false
     @State private var toastText = ""
-    @State private var toastStyle: ToastStyle = .success
+    @State private var toastStyle: ToastStyle = ToastStyle.success
     
     var body: some View {
         GeometryReader { geometry in
@@ -51,19 +51,30 @@ struct LoginView: View {
                                     .padding(.top, 16)
                                     .padding(.bottom, 24)
                             }
-                            // Header with back button
+                            // Header with back button and optional title
                             if isPasswordStep || isCreatePasswordStep {
-                                HStack {
+                                HStack(spacing: 12) {
                                     Button(action: goBack) {
                                         Image(systemName: "chevron.left")
                                             .foregroundColor(.crumbleTextPrimary)
-                                            .font(.custom("Rubik", size: 20))
+                                            .font(.system(size: 20, weight: .medium))
+                                    }
+                                    .buttonStyle(PlainButtonStyle())
+                                    
+                                    if isCreatePasswordStep {
+                                        Text("Create Password")
+                                            .font(.custom("Rubik", size: 16))
+                                            .fontWeight(.heavy)
+                                            .foregroundColor(.crumbleTextPrimary)
+                                            .tracking(0.32)
                                     }
                                     
                                     Spacer()
                                 }
                                 .padding(.horizontal, 16)
+                                .padding(.top, 16)
                                 .padding(.bottom, 24)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             
                             // Main Content
@@ -77,8 +88,10 @@ struct LoginView: View {
                                         VStack(spacing: 8) {
                                             TextField("Email address", text: $email)
                                                 .textFieldStyle(EnhancedTextFieldStyle())
+                                                #if os(iOS)
                                                 .keyboardType(.emailAddress)
-                                                .autocapitalization(.none)
+                                                .textInputAutocapitalization(.never)
+                                                #endif
                                                 .onChange(of: email) { _, _ in
                                                     errorMessage = nil
                                                 }
@@ -93,13 +106,30 @@ struct LoginView: View {
                                                     .background(Color(hex: "7233F5"))
                                                     .cornerRadius(4)
                                             }
+                                            .disabled(email.isEmpty || isLoading)
+                                            
+                                            #if DEBUG
+                                            if SecretsManager.shared.hasCredentials {
+                                                Button(action: handleDevSignIn) {
+                                                    Text("Dev Sign In")
+                                                        .font(.custom("Rubik", size: 14))
+                                                        .fontWeight(.medium)
+                                                        .foregroundColor(.crumbleTextSecondary)
+                                                        .frame(maxWidth: .infinity)
+                                                        .frame(height: 44)
+                                                        .background(Color(hex: "F6F6F6"))
+                                                        .cornerRadius(4)
+                                                }
+                                                .disabled(isLoading)
+                                                .padding(.top, 8)
+                                            }
+                                            #endif
                                             
                                             Text("By continuing, you agree to our Privacy Policy and Terms of Service")
                                                 .font(.custom("Rubik", size: 14))
                                                 .foregroundColor(.crumbleTextSecondary)
                                                 .multilineTextAlignment(.center)
                                                 .padding(.bottom, 16)
-                                            .disabled(email.isEmpty || isLoading)
                                         }
                                         .frame(maxWidth: .infinity)
                                         .padding(.horizontal, 16)
@@ -172,25 +202,6 @@ struct LoginView: View {
                                 } else if isCreatePasswordStep {
                                     // Step 3: Create password for new users
                                     VStack(spacing: 8) {
-                                        // Title and back button aligned
-                                        HStack {
-                                            Button(action: goBack) {
-                                                Image(systemName: "chevron.left")
-                                                    .foregroundColor(.crumbleTextPrimary)
-                                                    .font(.custom("Rubik", size: 20))
-                                            }
-                                            
-                                            Text("Create Password")
-                                                .font(.custom("Rubik", size: 16))
-                                                .fontWeight(.heavy)
-                                                .foregroundColor(.crumbleTextPrimary)
-                                                .tracking(0.32)
-                                            
-                                            Spacer()
-                                        }
-                                        .padding(.horizontal, 16)
-                                        .padding(.bottom, 16)
-                                        
                                         // Instructional text aligned to left
                                         Text("Create your password")
                                             .font(.custom("Rubik", size: 14))
@@ -308,6 +319,46 @@ struct LoginView: View {
         }
     }
     
+    #if DEBUG
+    private func handleDevSignIn() {
+        guard let devEmail = SecretsManager.shared.devEmail,
+              let devPassword = SecretsManager.shared.devPassword else {
+            errorMessage = "Dev credentials not found in Secrets.plist"
+            return
+        }
+        
+        isLoading = true
+        errorMessage = nil
+        
+        Task {
+            do {
+                try await supabaseManager.signIn(email: devEmail, password: devPassword)
+                await MainActor.run {
+                    isLoading = false
+                    toastText = "Dev sign in successful! 🎉"
+                    toastStyle = ToastStyle.success
+                    showToast = true
+                }
+            } catch {
+                await MainActor.run {
+                    isLoading = false
+                    if let authError = error as? AuthError {
+                        errorMessage = authError.localizedDescription
+                        toastText = authError.localizedDescription
+                        toastStyle = ToastStyle.error
+                        showToast = true
+                    } else {
+                        errorMessage = "Dev sign in failed: \(error.localizedDescription)"
+                        toastText = "Dev sign in failed: \(error.localizedDescription)"
+                        toastStyle = ToastStyle.error
+                        showToast = true
+                    }
+                }
+            }
+        }
+    }
+    #endif
+    
     private func handleSignIn() {
         guard !password.isEmpty else { return }
         
@@ -320,7 +371,7 @@ struct LoginView: View {
                 await MainActor.run {
                     isLoading = false
                     toastText = "It's all set! Let's start using Crumble 🎉"
-                    toastStyle = .success
+                    toastStyle = ToastStyle.success
                     showToast = true
                 }
             } catch {
@@ -329,12 +380,12 @@ struct LoginView: View {
                     if let authError = error as? AuthError {
                         errorMessage = authError.localizedDescription
                         toastText = authError.localizedDescription
-                        toastStyle = .error
+                        toastStyle = ToastStyle.error
                         showToast = true
                     } else {
                         errorMessage = "Something went wrong. Please try again."
                         toastText = "Something went wrong. Please try again."
-                        toastStyle = .error
+                        toastStyle = ToastStyle.error
                         showToast = true
                     }
                 }
@@ -358,7 +409,7 @@ struct LoginView: View {
                 await MainActor.run {
                     isLoading = false
                     toastText = "It's all set! Let's start using Crumble 🎉"
-                    toastStyle = .success
+                    toastStyle = ToastStyle.success
                     showToast = true
                 }
             } catch {
@@ -367,12 +418,12 @@ struct LoginView: View {
                     if let authError = error as? AuthError {
                         errorMessage = authError.localizedDescription
                         toastText = authError.localizedDescription
-                        toastStyle = .error
+                        toastStyle = ToastStyle.error
                         showToast = true
                     } else {
                         errorMessage = "Something went wrong. Please try again."
                         toastText = "Something went wrong. Please try again."
-                        toastStyle = .error
+                        toastStyle = ToastStyle.error
                         showToast = true
                     }
                 }
@@ -479,3 +530,4 @@ struct SocialLoginButton: View {
 #Preview {
     LoginView()
 }
+
