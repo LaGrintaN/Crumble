@@ -18,22 +18,19 @@ struct CrumbleApp: App {
 
 struct AppContentView: View {
     @State private var showSplash = true
-    @StateObject private var supabaseManager = SupabaseManager.shared
-    
+
     var body: some View {
         ZStack {
             if showSplash {
+                // Always show splash screen on app launch
                 SplashScreen()
                     .transition(.opacity.combined(with: .scale))
                     .zIndex(2)
-            } else if supabaseManager.isAuthenticated {
-                ContentView()
+            } else {
+                // MVP: Always show HomeView (no auth required)
+                HomeView()
                     .transition(.opacity.combined(with: .scale))
                     .zIndex(0)
-            } else {
-                LoginView()
-                    .transition(.opacity.combined(with: .scale))
-                    .zIndex(1)
             }
         }
         .onAppear {
@@ -43,10 +40,6 @@ struct AppContentView: View {
                     showSplash = false
                 }
             }
-        }
-        .onOpenURL { url in
-            // Handle OAuth callback URLs
-            supabaseManager.handleURL(url)
         }
     }
 }

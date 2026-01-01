@@ -7,32 +7,30 @@ struct SplashScreen: View {
     @State private var backgroundOpacity: Double = 0
     
     var body: some View {
-        ZStack {
-            // Background
-            Color.crumblePrimary
-                .ignoresSafeArea()
-                .opacity(backgroundOpacity)
-            
-            // Logo
-            VStack(spacing: DesignSystem.Spacing.lg) {
+        GeometryReader { proxy in
+            ZStack {
+                // Background
+                Color.crumblePrimary
+                    .ignoresSafeArea()
+                    .opacity(backgroundOpacity)
+                
                 // Logo
-                Image("logo 1")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 216, height: 216) // 120 * 1.8 = 216
-                    .scaleEffect(logoScale)
-                    .opacity(logoOpacity)
+                VStack(spacing: DesignSystem.Spacing.lg) {
+                    Image("logo 1")
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 216, height: 216)
+                        .scaleEffect(logoScale)
+                        .opacity(logoOpacity)
+                }
+                .position(x: proxy.size.width / 2, y: proxy.size.height * 0.33)
             }
-            .position(x: UIScreen.main.bounds.width / 2, y: UIScreen.main.bounds.height * 0.33) // 1/3 from top
-        }
-        .onAppear {
-            startAnimation()
-        }
-        .onChange(of: isActive) { _, newValue in
-            if newValue {
-                // Navigate to main content after animation
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    // This will be handled by the parent view
+            .onAppear { startAnimation() }
+            .onChange(of: isActive) { _, newValue in
+                if newValue {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        // This will be handled by the parent view
+                    }
                 }
             }
         }

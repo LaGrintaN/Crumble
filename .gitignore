@@ -1,0 +1,23 @@
+# Secrets - DO NOT COMMIT
+Secrets.plist
+
+# Xcode
+*.xcuserstate
+*.xcuserdatad
+*.xcscheme
+xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# Build
+build/
+DerivedData/
+
+# Swift Package Manager
+.swiftpm/
+
+# CocoaPods
+Pods/
+
+# macOS
+.DS_Store
+

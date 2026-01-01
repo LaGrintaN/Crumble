@@ -30,6 +30,7 @@ struct ContentView: View {
                     .font(.rubikBody)
                     .foregroundColor(.crumbleTextSecondary)
             }
+
             .onAppear {
                 print("🔍 ContentView appeared")
                 print("🔍 Supabase URL: \(SupabaseConfig.supabaseURL)")
